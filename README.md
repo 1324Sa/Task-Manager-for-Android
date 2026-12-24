@@ -50,6 +50,7 @@ python3 tests/ui_test.py
 
 The test covers the interface in a browser. Native features (date and time pickers, PDF export, sharing) need a device.
 
+[![Download APK](https://img.shields.io/badge/Download-APK-2ea44f?style=for-the-badge&logo=android&logoColor=white)](../../releases/latest/download/TaskManager.apk)
 ## Project structure
 
 ```
