@@ -63,3 +63,5 @@ tests/                              Interface test
 tools/make_icon.py                  Regenerates the icon (needs Pillow)
 build.sh                            Builds and signs the APK
 ```
+## Prepared by Saleh Khalid Al-Zahrani
+I hope you enjoy using this program.
