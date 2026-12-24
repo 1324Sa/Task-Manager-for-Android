@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#0E1116;color:#E6EAF0;font:15px system-ui,sans-serif;padding:0 14px 92px}
+header{padding:18px 2px 12px;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:21px}
+.badge{background:#1d2a3d;color:#8fc0ff;border-radius:20px;padding:5px 12px;font-size:13px;font-weight:600}
+.card{background:#161B22;border:1px solid #262d38;border-radius:14px;padding:12px;margin-bottom:12px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;color:#8b95a5;font-size:13px}
+input[type=text]{width:100%;background:#0E1116;border:1px solid #2d3644;border-radius:10px;color:#fff;font-size:16px;padding:12px}
+.row{display:flex;gap:8px;margin-top:8px}
+.pick{flex:1;background:#0E1116;border:1px solid #2d3644;border-radius:10px;color:#E6EAF0;padding:11px;font-size:14px;text-align:start}
+.chips{display:flex;gap:6px;margin-top:8px}
+.chip{flex:1;border:1px solid #2d3644;background:transparent;color:#8b95a5;border-radius:9px;padding:8px 0;font-size:12px}
+.chip.on{background:#4F9CF9;border-color:#4F9CF9;color:#06101f;font-weight:700}
+.btn{width:100%;border:0;border-radius:12px;padding:14px;font-size:15px;font-weight:700;background:#4F9CF9;color:#06101f;margin-bottom:10px}
+.btn.ghost{background:#161B22;color:#E6EAF0;border:1px solid #2d3644;font-weight:500}
+.btn.red{background:#e5544f;color:#fff}
+.btn:disabled{opacity:.4}
+.x{background:none;border:0;color:#ff7b76;font-size:13px;padding:2px 4px}
+table{width:100%;border-collapse:collapse;background:#161B22;border-radius:12px;overflow:hidden;table-layout:fixed;font-size:12px}
+th{background:#1f2733;color:#9fb0c6;text-align:start;padding:9px 4px;font-size:11px}
+td{padding:10px 4px;border-top:1px solid #262d38;vertical-align:top;overflow-wrap:anywhere}
+td input{width:17px;height:17px;accent-color:#4F9CF9}
+.empty{text-align:center;color:#6f7a8a;padding:50px 20px}
+.hint{color:#8b95a5;font-size:12px;margin:0 2px 10px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.tile{background:#161B22;border:1px solid #262d38;border-radius:12px;padding:12px;color:#8b95a5;font-size:13px}
+.tile b{display:block;color:#fff;font-size:22px}
+nav{position:fixed;left:0;right:0;bottom:0;background:#161B22;border-top:1px solid #262d38;display:flex}
+nav button{flex:1;background:none;border:0;color:#6f7a8a;padding:9px 0 11px;font-size:12px}
+nav button.on{color:#4F9CF9}
+nav svg{display:block;margin:0 auto 3px;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:24px;z-index:5}
+#modal .card{width:100%}
+#modal p{margin:6px 0 16px}
+</style></head><body>
+<header><h1 id="title">Add Task</h1><span class="badge" id="count">0 tasks</span></header>
+
+<section id="add">
+  <div id="forms"></div>
+  <button class="btn ghost" id="more">+ Add another task</button>
+  <button class="btn" id="submit">Submit Task</button>
+</section>
+
+<section id="list" hidden><div id="table"></div></section>
+
+<section id="pdf" hidden>
+  <div class="tiles" id="tiles"></div>
+  <p class="hint" id="pdfHint"></p>
+  <button class="btn" id="make">Create PDF</button>
+</section>
+
+<nav>
+  <button data-tab="add" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>Add Task</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>My Tasks</button>
+  <button data-tab="pdf"><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6"/></svg>PDF</button>
+</nav>
+
+<div id="modal"><div class="card"><h3 id="mTitle"></h3><p id="mText"></p><div id="mButtons"></div></div></div>
+
+<script>
+const native = window.Android;
+const PERIODS = ['Morning','Afternoon','Evening','Night'];
+const TITLES = {add:'Add Task', list:'My Tasks', pdf:'PDF Report'};
+const $ = id => document.getElementById(id);
+let tasks = [];
+try { tasks = JSON.parse(native ? native.load() : localStorage.getItem('tasks') || '[]'); } catch (e) {}
+let drafts = [blank()], editId = null, selected = new Set(), target = null;
+
+function blank(date) { return {name:'', date:date || '', time:'', period:'', manual:false}; }
+function persist() {
+  const s = JSON.stringify(tasks);
+  if (native) native.save(s); else try { localStorage.setItem('tasks', s); } catch (e) {}
+}
+function periodOf(t) {
+  const h = +t.slice(0,2);
+  return h >= 5 && h < 12 ? 'Morning' : h >= 12 && h < 17 ? 'Afternoon' : h >= 17 && h < 21 ? 'Evening' : 'Night';
+}
+function timeText(t) {
+  const h = +t.slice(0,2);
+  return (h % 12 || 12) + ':' + t.slice(3) + (h < 12 ? ' AM' : ' PM');
+}
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props || {});
+  e.append(...kids);
+  return e;
+}
+const plural = n => n + (n === 1 ? ' task' : ' tasks');
+
+function renderForms() {
+  $('forms').replaceChildren(...drafts.map((d, i) => {
+    const top = el('div', {className:'top'}, el('span', {textContent: editId ? 'Editing task' : 'Task ' + (i + 1)}));
+    if (drafts.length > 1 || editId) top.append(el('button', {className:'x', textContent: editId ? 'Cancel' : 'Remove',
+      onclick: () => { if (editId) { editId = null; drafts = [blank()]; } else drafts.splice(i, 1); renderForms(); }}));
+    const name = el('input', {type:'text', dir:'auto', placeholder:'Task name', value:d.name, oninput: e => d.name = e.target.value});
+    const date = el('button', {className:'pick', textContent: '📅  ' + (d.date || 'Date'), onclick: () => pick(d, 'date')});
+    const time = el('button', {className:'pick', textContent: '🕒  ' + (d.time ? timeText(d.time) : 'Time'), onclick: () => pick(d, 'time')});
+    const chips = el('div', {className:'chips'}, ...PERIODS.map(p => el('button', {
+      className:'chip' + (d.period === p ? ' on' : ''), textContent:p,
+      onclick: () => { d.period = p; d.manual = true; renderForms(); }})));
+    return el('div', {className:'card'}, top, name, el('div', {className:'row'}, date, time), chips);
+  }));
+  $('more').hidden = !!editId;
+  $('submit').textContent = editId ? 'Save Changes' : drafts.length > 1 ? 'Submit ' + drafts.length + ' Tasks' : 'Submit Task';
+}
+
+function pick(draft, field) {
+  target = {draft, field};
+  if (document.activeElement) document.activeElement.blur();
+  if (native) return field === 'date' ? native.pickDate(draft.date) : native.pickTime(draft.time);
+  const v = prompt(field === 'date' ? 'YYYY-MM-DD' : 'HH:MM', draft[field]);
+  if (v) picked(v);
+}
+function picked(v) {
+  const {draft, field} = target;
+  draft[field] = v;
+  if (field === 'time') { draft.period = periodOf(v); draft.manual = false; }
+  renderForms();
+}
+
+function modal(title, text, buttons) {
+  $('mTitle').textContent = title;
+  $('mText').textContent = text;
+  $('mButtons').replaceChildren(...buttons.map(([label, cls, fn]) =>
+    el('button', {className:'btn ' + cls, textContent:label, onclick: () => { $('modal').style.display = 'none'; if (fn) fn(); }})));
+  $('modal').style.display = 'flex';
+}
+
+$('more').onclick = () => { drafts.push(blank(drafts[drafts.length - 1].date)); renderForms(); window.scrollTo(0, document.body.scrollHeight); };
+$('submit').onclick = () => {
+  const bad = drafts.findIndex(d => !d.name.trim() || !d.date || !d.time);
+  if (bad >= 0) return modal('Missing details', 'Task ' + (bad + 1) + ' needs a name, a date and a time.', [['OK', '']]);
+  drafts.forEach((d, i) => {
+    const t = {id: editId || Date.now() + '-' + i, name:d.name.trim(), date:d.date, time:d.time, period:d.period || periodOf(d.time)};
+    const at = tasks.findIndex(x => x.id === t.id);
+    if (at >= 0) tasks[at] = t; else tasks.push(t);
+  });
+  tasks.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  persist();
+  editId = null; drafts = [blank()]; renderForms(); show('list');
+};
+
+function renderList() {
+  const box = $('table');
+  if (!tasks.length) return box.replaceChildren(el('div', {className:'empty', textContent:'No tasks yet. Add your first one.'}));
+  const widths = ['9%','31%','23%','19%','18%'];
+  const head = el('tr', null, ...['✓','Task','Date','Time','Period'].map((h, i) => {
+    const th = el('th', {textContent:h}); th.style.width = widths[i]; return th; }));
+  const rows = tasks.map(t => {
+    const check = el('input', {type:'checkbox', checked:selected.has(t.id),
+      onclick: e => e.stopPropagation(),
+      onchange: e => { e.target.checked ? selected.add(t.id) : selected.delete(t.id); }});
+    return el('tr', {onclick: () => actions(t)},
+      el('td', {onclick: e => e.stopPropagation()}, check), el('td', {dir:'auto', textContent:t.name}),
+      el('td', {textContent:t.date}), el('td', {textContent:timeText(t.time)}), el('td', {textContent:t.period}));
+  });
+  box.replaceChildren(el('p', {className:'hint', textContent:'Tap a task to edit or delete it. Tick tasks to put only those in the PDF.'}),
+    el('table', null, el('thead', null, head), el('tbody', null, ...rows)));
+}
+
+function actions(t) {
+  modal(t.name, t.date + ' · ' + timeText(t.time) + ' · ' + t.period, [
+    ['Edit', '', () => { editId = t.id; drafts = [{...t, manual:true}]; renderForms(); show('add'); }],
+    ['Delete', 'red', () => { tasks = tasks.filter(x => x.id !== t.id); selected.delete(t.id); persist(); refresh(); }],
+    ['Close', 'ghost']]);
+}
+
+const chosen = () => selected.size ? tasks.filter(t => selected.has(t.id)) : tasks;
+function renderPdf() {
+  const list = chosen();
+  $('tiles').replaceChildren(...PERIODS.map(p => el('div', {className:'tile'},
+    el('b', {textContent:list.filter(t => t.period === p).length}), p)));
+  $('pdfHint').textContent = !tasks.length ? 'Add tasks first.' : selected.size
+    ? 'The PDF will contain the ' + plural(list.length) + ' you ticked.' : 'The PDF will contain all ' + plural(list.length) + '.';
+  $('make').textContent = 'Create PDF (' + plural(list.length) + ')';
+  $('make').disabled = !list.length;
+  let extra = $('clear');
+  if (!extra) {
+    extra = el('button', {id:'clear', className:'btn ghost', textContent:'Delete all tasks', onclick: () =>
+      modal('Delete all tasks?', 'This cannot be undone.', [['Delete all', 'red', () => { tasks = []; selected.clear(); persist(); refresh(); }], ['Cancel', 'ghost']])});
+    $('pdf').append(extra);
+  }
+  extra.hidden = !tasks.length;
+}
+$('make').onclick = () => {
+  const data = JSON.stringify(chosen().map(t => ({...t, timeText:timeText(t.time)})));
+  if (native) native.exportPdf(data); else modal('Preview mode', 'PDF export runs on the phone.', [['OK', '']]);
+};
+function pdfSaved() {
+  modal('PDF saved', 'Your task list is ready.', [['Open PDF', '', () => native.openPdf()], ['Share', 'ghost', () => native.sharePdf()], ['Done', 'ghost']]);
+}
+
+function refresh() { $('count').textContent = plural(tasks.length); renderList(); renderPdf(); }
+function show(tab) {
+  for (const s of ['add','list','pdf']) $(s).hidden = s !== tab;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('title').textContent = TITLES[tab];
+  refresh(); window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.tab));
+renderForms(); refresh();
+</script>
+</body></html>
